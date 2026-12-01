@@ -1,0 +1,117 @@
+{
+  "description": "TerraBound i18n dictionary generation configuration",
+  "source_switches": {
+    "osm": false,
+    "dr5hn": false
+  },
+  "default_source_priority": ["cldr", "wikidata", "wikipedia", "wikidata_sitelink", "geonames", "dr5hn", "osm", "wof", "web_evidence", "transliteration"],
+  "languages": [
+    {
+      "code": "zh",
+      "name": "Chinese (Simplified)",
+      "cldr": "zh",
+      "require_non_ascii": true,
+      "script_regex": "[\\u4e00-\\u9fff]",
+      "wof_tags": ["name:zho_cn_x_preferred", "name:zho_s_preferred", "name:chi_s_preferred", "name:zho_cn_x_variant", "name:zho_cn_x_colloquial"],
+      "wikidata": ["zh-cn", "zh-hans", "zh"],
+      "geonames": ["zh-CN", "zh"],
+      "osm_tags": ["name:zh-Hans", "name:zh-CN", "name:zh"]
+    },
+    {
+      "code": "zh-hk",
+      "name": "Chinese (Traditional / Hong Kong)",
+      "cldr": "zh-Hant-HK",
+      "require_non_ascii": true,
+      "script_regex": "[\\u4e00-\\u9fff]",
+      "wof_tags": ["name:zho_hk_x_preferred", "name:zho_hk_x_variant", "name:zho_hk_x_colloquial", "name:chi_hk_x_preferred"],
+      "wikidata": ["zh-hk", "zh-hant", "zh-tw"],
+      "geonames": ["zh-HK", "zh-TW", "zh-Hant"],
+      "osm_tags": ["name:zh-Hant-HK", "name:zh-HK", "name:zh-Hant", "name:zh-TW"]
+    },
+    {
+      "code": "en",
+      "name": "English",
+      "cldr": "en",
+      "require_non_ascii": false,
+      "wof_tags": ["name:eng_x_preferred", "name:eng_x_default", "name:eng_us_x_preferred", "name:eng_gb_x_preferred", "name:eng_ca_x_preferred", "label:eng_x_preferred_longname"],
+      "wikidata": ["en"],
+      "geonames": ["en"],
+      "osm_tags": ["name:en"]
+    },
+    {
+      "code": "ja",
+      "name": "Japanese",
+      "cldr": "ja",
+      "require_non_ascii": true,
+      "script_regex": "[\\u3040-\\u30ff\\u4e00-\\u9fff]",
+      "wof_tags": ["name:jpn_x_preferred", "name:jpn_x_default", "name:jpn_x_variant"],
+      "wikidata": ["ja"],
+      "geonames": ["ja"],
+      "osm_tags": ["name:ja", "name:ja_rm"]
+    },
+    {
+      "code": "ko",
+      "name": "Korean",
+      "cldr": "ko",
+      "require_non_ascii": true,
+      "script_regex": "[\\uac00-\\ud7af\\u1100-\\u11ff]",
+      "wof_tags": ["name:kor_x_preferred", "name:kor_x_default", "name:kor_x_variant"],
+      "wikidata": ["ko"],
+      "geonames": ["ko"],
+      "osm_tags": ["name:ko"]
+    },
+    {
+      "code": "fr",
+      "name": "French",
+      "cldr": "fr",
+      "require_non_ascii": false,
+      "wof_tags": ["name:fra_x_preferred", "name:fra_x_default", "name:fra_x_variant"],
+      "wikidata": ["fr"],
+      "geonames": ["fr"],
+      "osm_tags": ["name:fr"]
+    },
+    {
+      "code": "es",
+      "name": "Spanish",
+      "cldr": "es",
+      "require_non_ascii": false,
+      "wof_tags": ["name:spa_x_preferred", "name:spa_x_default", "name:spa_x_variant"],
+      "wikidata": ["es"],
+      "geonames": ["es"],
+      "osm_tags": ["name:es"]
+    },
+    {
+      "code": "de",
+      "name": "German",
+      "cldr": "de",
+      "require_non_ascii": false,
+      "wof_tags": ["name:deu_x_preferred", "name:deu_x_default", "name:deu_x_variant"],
+      "wikidata": ["de"],
+      "geonames": ["de"],
+      "osm_tags": ["name:de"]
+    },
+    {
+      "code": "ru",
+      "name": "Russian",
+      "cldr": "ru",
+      "require_non_ascii": true,
+      "script_regex": "[\\u0400-\\u04ff]",
+      "wof_tags": ["name:rus_x_preferred", "name:rus_x_default", "name:rus_x_variant"],
+      "wikidata": ["ru"],
+      "geonames": ["ru"],
+      "osm_tags": ["name:ru"]
+    },
+    {
+      "code": "ar",
+      "name": "Arabic",
+      "cldr": "ar",
+      "require_non_ascii": true,
+      "script_regex": "[\\u0600-\\u06ff]",
+      "wof_tags": ["name:ara_x_preferred", "name:ara_x_default", "name:ara_x_variant"],
+      "wikidata": ["ar"],
+      "geonames": ["ar"],
+      "osm_tags": ["name:ar"]
+    }
+  ],
+  "overrides": {}
+}

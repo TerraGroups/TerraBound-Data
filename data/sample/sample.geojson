@@ -1,0 +1,19 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {"purpose": "Synthetic test fixture; no administrative coverage claim"},
+  "features": [{
+    "type": "Feature",
+    "id": "sample_district",
+    "properties": {
+      "schema_version": 1,
+      "stable_id": "sample_district",
+      "source_id": "synthetic:test",
+      "adm0": {"stable_id": "COUNTRY_FR", "code_scheme": "iso3166-1", "code": "FR", "name": {"zh": "法国", "en": "France"}, "local_type": "Country"},
+      "adm1": null,
+      "adm2": null,
+      "adm3": {"stable_id": "sample_district", "code_scheme": "synthetic", "code": "test-1", "name": {"zh": "测试区域", "en": "Synthetic test district", "local": "Nom officiel"}, "local_type": "Département"},
+      "adm4": null
+    },
+    "geometry": {"type": "MultiPolygon", "coordinates": [[[[0,0],[1,0],[1,1],[0,1],[0,0]]]]}
+  }]
+}

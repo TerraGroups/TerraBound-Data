@@ -1,0 +1,46 @@
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+
+# Temporary and output directories
+/temp/
+/dist/
+
+# Keep externally sourced and generated datasets out of the repository
+/data/*
+!/data/sample/
+/data/sample/*
+!/data/sample/sample.geojson
+*.fgb
+*.db
+*.db.bz2
+*.sqlite
+*.bin
+*.tar
+*.tar.gz
+*.tgz
+*.tar.bz2
+*.zip
+*.gz
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+
+# IDE and OS
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

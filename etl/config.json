@@ -1,0 +1,205 @@
+{
+  "description": "TerraBound WOF Downloader & Custom GeoJSON ETL Configuration",
+  "version": "0.1.0",
+  "mirrors": {
+    "default": "https://data.geocode.earth/wof/dist/sqlite",
+    "backup": "https://dist.whosonfirst.org/sqlite"
+  },
+  "download": {
+    "mode": "countries",
+    "global_bundle": "whosonfirst-data-admin-latest.db.bz2",
+    "target_countries": [
+      "US",
+      "JP",
+      "DE",
+      "FR",
+      "GB",
+      "CA",
+      "AU",
+      "SG",
+      "KR"
+    ],
+    "output_dir": "data/wof_raw",
+    "chunk_size_bytes": 1048576,
+    "timeout_seconds": 60,
+    "max_retries": 5,
+    "verify_ssl": true,
+    "auto_extract_bz2": false
+  },
+  "compliance": {
+    "mandatory_excluded_countries": ["CN", "TW", "HK", "MO"],
+    "exclusion_reason": "Countries/regions replaced by custom_overlays; WOF records for these countries are excluded as geometries and used only for multilingual/concordance enrichment.",
+    "source_switches": {
+      "osm": false
+    },
+    "permissive_backfill": {
+      "enable_natural_earth": true,
+      "enable_geoboundaries": true,
+      "allowed_geoboundaries_licenses": [
+        "CC BY 4.0",
+        "CC-BY 4.0",
+        "Creative Commons Attribution 4.0 International",
+        "Creative Commons Attribution 4.0",
+        "CC BY 3.0 IGO",
+        "CC0 1.0",
+        "CC0",
+        "Public Domain",
+        "Etalab Open Licence 2.0",
+        "Open Government Licence v3.0"
+      ],
+      "local_sources": [
+        {
+          "id": "hdx_cod_ab_kir_adm2",
+          "iso2": "KI",
+          "provider": "hdx_cod_ab",
+          "dataset": "cod-ab-kir",
+          "format": "SHP",
+          "layer": "admbnda_adm2",
+          "name_fields": ["ADM2_EN"],
+          "extra_dissolves": {"Tarawa": ["North Tarawa", "South Tarawa", "Betio"]},
+          "placetypes": ["county"],
+          "license": "Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO)",
+          "attribution": "Kiribati National Statistics Office / Pacific Community (SPC) SDD, via OCHA HDX COD-AB"
+        },
+        {
+          "id": "hdx_cod_ab_mhl_adm1",
+          "iso2": "MH",
+          "provider": "hdx_cod_ab",
+          "dataset": "cod-ab-mhl",
+          "format": "SHP",
+          "layer": "admbnda_wgs84_adm1",
+          "name_fields": ["ADM1_EN"],
+          "placetypes": ["region", "county"],
+          "license": "Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO)",
+          "attribution": "Marshall Islands Economic Policy, Planning and Statistics Office / Pacific Community (SPC) SDD, via OCHA HDX COD-AB"
+        },
+        {
+          "id": "hdx_cod_ab_fsm_adm2",
+          "iso2": "FM",
+          "provider": "hdx_cod_ab",
+          "dataset": "cod-ab-fsm",
+          "format": "SHP",
+          "layer": "admbnda_adm2",
+          "name_fields": ["ADM2_NAME"],
+          "placetypes": ["county"],
+          "license": "Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO)",
+          "attribution": "FSM Division of Statistics / Pacific Community (SPC) SDD, via OCHA HDX COD-AB"
+        },
+        {
+          "id": "hdx_cod_ab_mwi_adm2",
+          "iso2": "MW",
+          "provider": "hdx_cod_ab",
+          "dataset": "cod-ab-mwi",
+          "format": "GEOJSON",
+          "layer": "^mwi_admin2\\.geojson$",
+          "name_fields": ["adm2_name"],
+          "placetypes": ["county"],
+          "license": "Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO)",
+          "attribution": "National Statistical Office of Malawi, via OCHA HDX COD-AB"
+        },
+        {
+          "id": "tiger_gu_cousub",
+          "iso2": "GU",
+          "provider": "arcgis_query",
+          "url": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer/22/query",
+          "where": "STATE='66'",
+          "name_fields": ["BASENAME", "NAME"],
+          "exclude_name_regex": "subdivision not defined",
+          "placetypes": ["region", "county"],
+          "license": "Public Domain (U.S. Government Work)",
+          "attribution": "U.S. Census Bureau, TIGERweb County Subdivisions"
+        },
+        {
+          "id": "tiger_vi_cousub",
+          "iso2": "VI",
+          "provider": "arcgis_query",
+          "url": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer/22/query",
+          "where": "STATE='78'",
+          "name_fields": ["BASENAME", "NAME"],
+          "exclude_name_regex": "subdivision not defined",
+          "placetypes": ["region", "county"],
+          "license": "Public Domain (U.S. Government Work)",
+          "attribution": "U.S. Census Bureau, TIGERweb County Subdivisions"
+        },
+        {
+          "id": "tiger_as_cousub",
+          "iso2": "AS",
+          "provider": "arcgis_query",
+          "url": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer/22/query",
+          "where": "STATE='60'",
+          "name_fields": ["BASENAME", "NAME"],
+          "exclude_name_regex": "subdivision not defined",
+          "placetypes": ["region", "county"],
+          "license": "Public Domain (U.S. Government Work)",
+          "attribution": "U.S. Census Bureau, TIGERweb County Subdivisions"
+        },
+        {
+          "id": "georep_nc_communes",
+          "iso2": "NC",
+          "provider": "arcgis_query",
+          "url": "https://services1.arcgis.com/TZcrgU6CIbqWt9Qv/arcgis/rest/services/limites_terrestres/FeatureServer/0/query",
+          "name_fields": ["nom_minus", "nom"],
+          "placetypes": ["county"],
+          "license": "Licence Ouverte v2.0 (Etalab)",
+          "attribution": "Gouvernement de la Nouvelle-Calédonie / DITTT (BDADMIN-NC), via Géorep"
+        },
+        {
+          "id": "ign_gp_departement",
+          "iso2": "GP",
+          "provider": "geojson_url",
+          "url": "https://geo.api.gouv.fr/departements/971/communes",
+          "params": {"format": "geojson", "geometry": "contour", "fields": "nom,code"},
+          "dissolve_name": "Guadeloupe",
+          "placetypes": ["region", "county"],
+          "license": "Licence Ouverte v2.0 (Etalab)",
+          "attribution": "IGN ADMIN EXPRESS, via geo.api.gouv.fr"
+        },
+        {
+          "id": "pf_communes",
+          "iso2": "PF",
+          "provider": "zip_url",
+          "url": "https://static.data.gouv.fr/resources/geographie-administrative-de-la-polynesie-francaise/20220228-205331/loc-commune-associee.zip",
+          "layer": "\\.shp$",
+          "name_fields": ["nom"],
+          "dissolve_by": "nom",
+          "placetypes": ["county"],
+          "license": "Creative Commons Attribution (CC-BY)",
+          "attribution": "Section Cadastre-Topographie, Direction des affaires foncières de la Polynésie française, via data.gouv.fr"
+        }
+      ]
+    }
+  },
+  "custom_overlays": [
+    {
+      "id": "china_tianditu",
+      "enabled": false,
+      "country_code": "CN",
+      "country_name": {"zh": "中国", "en": "China"},
+      "code_scheme": "gb2260",
+      "source_prefix": "tianditu",
+      "stable_id_prefix": "CN_",
+      "adapter": "china_gb2260",
+      "layers": {
+        "province": "data/China/Tianditu/中国_省.geojson",
+        "city": "data/China/Tianditu/中国_市.geojson",
+        "district": "data/China/Tianditu/中国_县.geojson"
+      },
+      "fields": {
+        "code": "gb",
+        "name": "name",
+        "name_lang": "zh"
+      },
+      "hierarchy_strategy": {
+        "type": "code_prefix",
+        "province_prefix_len": 2,
+        "city_prefix_len": 4,
+        "code_length": 6,
+        "pad_char": "0"
+      },
+      "hierarchy_output": "data/china_hierarchy.json"
+    }
+  ],
+  "stitcher": {
+    "output_geojson_path": "data/stitched_global_l2.geojson"
+  }
+}
