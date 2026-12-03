@@ -56,7 +56,6 @@ WIKIDATA_STANDARD_PROPS: dict[str, str] = {
     "P901": "fips_10_4",
     "P8714": "gadm",
     "P1937": "un_locode",
-    "P402": "osm",
     # Japan
     "P429": "jp_jis",
     # United States

@@ -8,7 +8,7 @@ Resolution Priority for EVERY (entity, target_lang):
   1. Explicit `overrides` in `i18n/config.json` (by `stable_id`)
   2. Configured `source_priority` (defaults to `default_source_priority` in `config.json`:
      `cldr` -> `wikidata` -> `wikipedia` -> `wikidata_sitelink` -> `geonames` ->
-     `dr5hn` -> `osm` -> `wof` -> `web_evidence` -> `transliteration`)
+     `wof` -> `web_evidence` -> `transliteration`)
   3. English fallback (`source = "english_fallback"`, `language = "en"`)
   4. Local official name fallback (`source = "local_fallback"`, `language = "local"`)
 """
@@ -35,33 +35,10 @@ if sys.platform == "win32":
 DEFAULT_CONFIG = Path(__file__).resolve().with_name("config.json")
 
 
-def resolve_i18n_switches(
-    data: dict,
-    enable_osm: bool | None = None,
-    enable_dr5hn: bool | None = None,
-) -> dict[str, bool]:
-    raw = (data or {}).get("source_switches") or {}
-    return {
-        "osm": bool(raw.get("osm", False)) if enable_osm is None else bool(enable_osm),
-        "dr5hn": bool(raw.get("dr5hn", False)) if enable_dr5hn is None else bool(enable_dr5hn),
-    }
-
-
-def load_i18n_config(
-    config_path: Path | None = None,
-    *,
-    enable_osm: bool | None = None,
-    enable_dr5hn: bool | None = None,
-) -> tuple[list[str], dict, dict[str, dict]]:
+def load_i18n_config(config_path: Path | None = None) -> tuple[list[str], dict, dict[str, dict]]:
     path = Path(config_path) if config_path else DEFAULT_CONFIG
     data = json.loads(path.read_text(encoding="utf-8"))
-    switches = resolve_i18n_switches(data, enable_osm=enable_osm, enable_dr5hn=enable_dr5hn)
-    disabled = {src for src, on in switches.items() if not on}
-    default_priority = [
-        s
-        for s in data.get("default_source_priority", ["cldr", "wof", "geonames", "wikidata"])
-        if s not in disabled
-    ]
+    default_priority = list(data.get("default_source_priority", ["cldr", "wof", "geonames", "wikidata"]))
     languages = []
     lang_rules: dict[str, dict] = {}
     for item in data.get("languages", []):
@@ -69,12 +46,10 @@ def load_i18n_config(
             code = item["code"]
             languages.append(code)
             script_pat = item.get("script_regex")
-            raw_prio = list(item.get("source_priority", default_priority))
             lang_rules[code] = {
                 "require_non_ascii": bool(item.get("require_non_ascii", False)),
                 "script_regex": re.compile(script_pat) if script_pat else None,
-                "source_priority": [s for s in raw_prio if s not in disabled],
-                "source_switches": switches,
+                "source_priority": list(item.get("source_priority", default_priority)),
             }
         else:
             code = str(item)
@@ -83,7 +58,6 @@ def load_i18n_config(
                 "require_non_ascii": False,
                 "script_regex": None,
                 "source_priority": list(default_priority),
-                "source_switches": switches,
             }
     if not languages:
         raise ValueError(f"i18n config must define non-empty languages list: {path}")
@@ -130,7 +104,6 @@ def collect_source_candidates(
     conc: dict,
     target_lang: str,
     external_dict: dict,
-    osm_dict: dict | None = None,
     identity: str | None = None,
     iso_code: str | None = None,
     require_non_ascii: bool = False,
@@ -168,11 +141,6 @@ def collect_source_candidates(
             val, src = found
             candidates["geonames" if src == "authority" else src] = val
 
-    if osm_dict and identity and identity in osm_dict:
-        found = _extract_authority_entry(osm_dict[identity].get(target_lang))
-        if found and _is_acceptable_value(found[0], require_non_ascii, script_re, target_lang):
-            candidates["osm"] = found[0]
-
     direct = entity_names.get(target_lang)
     if isinstance(direct, str) and _is_acceptable_value(direct, require_non_ascii, script_re, target_lang):
         candidates["wof"] = direct.strip()
@@ -196,7 +164,6 @@ def resolve_entity_name(
     source_priority: list[str] | None = None,
     require_non_ascii: bool = False,
     script_re=None,
-    osm_dict: dict | None = None,
     iso_code: str | None = None,
     trans_dict: dict | None = None,
 ) -> tuple[str, str, str]:
@@ -211,8 +178,6 @@ def resolve_entity_name(
         "wikipedia",
         "wikidata_sitelink",
         "geonames",
-        "dr5hn",
-        "osm",
         "wof",
         "web_evidence",
         "transliteration",
@@ -222,7 +187,6 @@ def resolve_entity_name(
         conc,
         target_lang,
         external_dict,
-        osm_dict=osm_dict,
         identity=identity,
         iso_code=iso_code,
         require_non_ascii=require_non_ascii,
@@ -253,11 +217,7 @@ def build_split_i18n_packs(
     concordances_path=None,
     enrichment_path=None,
     evidence_path=None,
-    osm_path=None,
     transliterations_path=None,
-    *,
-    enable_osm: bool | None = None,
-    enable_dr5hn: bool | None = None,
 ):
     """Publish a new dictionary directory; never update a live directory file by file."""
     root = Path(base_dir)
@@ -265,11 +225,7 @@ def build_split_i18n_packs(
     if output.exists():
         raise FileExistsError(f"Use a new immutable output directory: {output}")
 
-    languages, overrides, lang_rules = load_i18n_config(
-        config_path, enable_osm=enable_osm, enable_dr5hn=enable_dr5hn
-    )
-    first_switches = next(iter(lang_rules.values()), {}).get("source_switches", {"osm": False, "dr5hn": False})
-    osm_enabled = bool(first_switches.get("osm", False))
+    languages, overrides, lang_rules = load_i18n_config(config_path)
     external = Path(concordances_path) if concordances_path else root / "data/i18n_work/concordances_i18n.json"
     external_db = json.loads(external.read_text(encoding="utf-8")) if external.exists() else {}
     ev_file = Path(evidence_path) if evidence_path else root / "data/i18n_work/evidence_translations.json"
@@ -278,8 +234,6 @@ def build_split_i18n_packs(
         for sid, langs in evidence_db.items():
             if isinstance(langs, dict):
                 external_db.setdefault(sid, {}).update(langs)
-    osm_file = Path(osm_path) if osm_path else root / "data/i18n_work/osm_i18n.json"
-    osm_db = json.loads(osm_file.read_text(encoding="utf-8")) if (osm_enabled and osm_file.exists()) else {}
     trans_file = Path(transliterations_path) if transliterations_path else root / "data/i18n_work/transliterations_i18n.json"
     trans_db = json.loads(trans_file.read_text(encoding="utf-8")) if trans_file.exists() else {}
     enrich_file = Path(enrichment_path) if enrichment_path else root / "data/i18n_work/concordance_enrichment.json"
@@ -385,7 +339,6 @@ def build_split_i18n_packs(
                 "cldr": 0,
                 "wof": 0,
                 "geonames": 0,
-                "osm": 0,
                 "wikidata": 0,
                 "wikidata_sitelink": 0,
                 "web_evidence": 0,
@@ -400,7 +353,6 @@ def build_split_i18n_packs(
                     concordances,
                     locale,
                     external_db,
-                    osm_dict=osm_db,
                     identity=identity,
                     iso_code=iso_code,
                     require_non_ascii=req_non_ascii,
@@ -418,7 +370,6 @@ def build_split_i18n_packs(
                     source_priority=src_priority,
                     require_non_ascii=req_non_ascii,
                     script_re=script_re,
-                    osm_dict=osm_db,
                     iso_code=iso_code,
                     trans_dict=trans_db,
                 )
@@ -438,7 +389,7 @@ def build_split_i18n_packs(
                         verified_count += 1
                     auth_vals = {
                         " ".join(auth_cands[s].strip().lower().split())
-                        for s in ("cldr", "wikidata", "geonames", "osm")
+                        for s in ("cldr", "wikidata", "geonames")
                         if s in auth_cands
                     }
                     if len(auth_vals) > 1 and entity_level.get(identity) in ("adm0", "adm1", "adm2"):
@@ -446,7 +397,7 @@ def build_split_i18n_packs(
                             "stable_id": identity,
                             "level": entity_level.get(identity),
                             "chosen": {"source": source, "value": value},
-                            "candidates": {s: cands[s] for s in ("cldr", "wikidata", "geonames", "osm", "wof") if s in cands},
+                            "candidates": {s: cands[s] for s in ("cldr", "wikidata", "geonames", "wof") if s in cands},
                         })
 
             adm0_tree = {}
@@ -546,14 +497,7 @@ if __name__ == "__main__":
     parser.add_argument("--concordances", type=Path, help="Path to concordances_i18n.json")
     parser.add_argument("--enrichment", type=Path, help="Path to concordance_enrichment.json")
     parser.add_argument("--evidence", type=Path, help="Path to evidence_translations.json")
-    parser.add_argument("--osm", type=Path, help="Path to osm_i18n.json")
     parser.add_argument("--transliterations", type=Path, help="Path to transliterations_i18n.json")
-    osm_grp = parser.add_mutually_exclusive_group()
-    osm_grp.add_argument("--enable-osm", dest="enable_osm", action="store_const", const=True, help="Enable optional ODbL-1.0 OSM cache (`osm_i18n.json`)")
-    osm_grp.add_argument("--disable-osm", dest="enable_osm", action="store_const", const=False, help="Disable ODbL-1.0 OSM cache")
-    dr_grp = parser.add_mutually_exclusive_group()
-    dr_grp.add_argument("--enable-dr5hn", dest="enable_dr5hn", action="store_const", const=True, help="Enable optional ODbL-1.0 dr5hn source")
-    dr_grp.add_argument("--disable-dr5hn", dest="enable_dr5hn", action="store_const", const=False, help="Disable ODbL-1.0 dr5hn source")
     args = parser.parse_args()
     build_split_i18n_packs(
         args.root,
@@ -563,8 +507,5 @@ if __name__ == "__main__":
         args.concordances,
         args.enrichment,
         args.evidence,
-        args.osm,
         args.transliterations,
-        enable_osm=args.enable_osm,
-        enable_dr5hn=args.enable_dr5hn,
     )

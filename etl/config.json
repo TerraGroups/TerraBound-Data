@@ -29,9 +29,6 @@
   "compliance": {
     "mandatory_excluded_countries": ["CN", "TW", "HK", "MO"],
     "exclusion_reason": "Countries/regions replaced by custom_overlays; WOF records for these countries are excluded as geometries and used only for multilingual/concordance enrichment.",
-    "source_switches": {
-      "osm": false
-    },
     "permissive_backfill": {
       "enable_natural_earth": true,
       "enable_geoboundaries": true,

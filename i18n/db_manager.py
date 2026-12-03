@@ -2,7 +2,7 @@
 """
 TerraBound SQLite Multilingual Warehouse Manager (`terrabound_i18n.db`):
 Centralizes all entities, hierarchical relationships, international/national
-identifiers (ISO 3166-1/2, Wikidata, GeoNames, OSM, GB/T 2260, WOF),
+identifiers (ISO 3166-1/2, Wikidata, GeoNames, GB/T 2260, WOF),
 multi-source candidate translations, priorities, cross-verification, and manual
 overrides in a single SQLite database, exporting clean runtime JSON packs
 (without `fallback_langs`).
@@ -231,8 +231,6 @@ _SOURCE_CATALOG = [
     ("wikipedia", 25, "authority", 1, "Wikipedia article titles & langlinks"),
     ("wikidata_sitelink", 30, "authority", 1, "Wikidata Wikipedia sitelink title"),
     ("geonames", 40, "authority", 1, "GeoNames alternateNamesV2 / API"),
-    ("dr5hn", 45, "community", 1, "dr5hn/countries-states-cities-database (coordinates & translations)"),
-    ("osm", 50, "community", 1, "OpenStreetMap Overpass / Nominatim tags"),
     ("wof", 60, "authority", 1, "Who's On First / custom overlay GeoJSON"),
     ("web_evidence", 70, "evidence", 1, "Verified web/Wikipedia substring evidence"),
     ("transliteration", 80, "rule_generated", 0, "Deterministic phonetic transliteration"),
@@ -362,35 +360,11 @@ def is_script_valid(val: str, require_non_ascii: bool, script_re: re.Pattern | N
     return True
 
 
-def resolve_source_switches(
-    cfg: dict[str, Any] | None = None,
-    *,
-    enable_osm: bool | None = None,
-    enable_dr5hn: bool | None = None,
-) -> dict[str, bool]:
-    """Resolve on/off switches for optional ODbL sources (`osm`, `dr5hn`)."""
-    if cfg is None and DEFAULT_CONFIG.is_file():
-        cfg = json.loads(DEFAULT_CONFIG.read_text(encoding="utf-8"))
-    raw = (cfg or {}).get("source_switches") or {}
-    osm_on = bool(raw.get("osm", False)) if enable_osm is None else bool(enable_osm)
-    dr5hn_on = bool(raw.get("dr5hn", False)) if enable_dr5hn is None else bool(enable_dr5hn)
-    return {"osm": osm_on, "dr5hn": dr5hn_on}
-
-
-def add_source_switch_args(parser: argparse.ArgumentParser) -> None:
-    osm_grp = parser.add_mutually_exclusive_group()
-    osm_grp.add_argument("--enable-osm", dest="enable_osm", action="store_const", const=True, help="Enable optional ODbL-1.0 OpenStreetMap (`osm`) i18n source")
-    osm_grp.add_argument("--disable-osm", dest="enable_osm", action="store_const", const=False, help="Disable ODbL-1.0 OpenStreetMap (`osm`) i18n source")
-    dr_grp = parser.add_mutually_exclusive_group()
-    dr_grp.add_argument("--enable-dr5hn", dest="enable_dr5hn", action="store_const", const=True, help="Enable optional ODbL-1.0 CSC-DB (`dr5hn`) i18n source")
-    dr_grp.add_argument("--disable-dr5hn", dest="enable_dr5hn", action="store_const", const=False, help="Disable ODbL-1.0 CSC-DB (`dr5hn`) i18n source")
-
-
 def sync_config_to_db(conn: sqlite3.Connection, config_path: Path) -> tuple[dict, dict[str, dict]]:
     cfg = json.loads(config_path.read_text(encoding="utf-8"))
     default_priority = cfg.get(
         "default_source_priority",
-        ["cldr", "wikidata", "wikidata_sitelink", "geonames", "osm", "wof", "web_evidence", "transliteration"],
+        ["cldr", "wikidata", "wikidata_sitelink", "geonames", "wof", "web_evidence", "transliteration"],
     )
     priority_map = {"override": 1}
     for idx, src in enumerate(default_priority, 1):
@@ -613,9 +587,7 @@ def import_existing_caches(
     conn: sqlite3.Connection,
     data_dir: Path,
     lang_rules: dict[str, dict],
-    switches: dict[str, bool] | None = None,
 ) -> None:
-    eff_switches = switches if switches is not None else resolve_source_switches()
     now = utc_now()
 
     # 1. concordance_enrichment.json -> entity_identifiers
@@ -690,30 +662,7 @@ def import_existing_caches(
                         upsert_translation(conn, sid, lang_code, src, str(val), lang_rules, now)
         print(f"Imported authority translations from {conc_path}", flush=True)
 
-    # 3. osm_i18n.json (gated by source_switches.osm)
-    osm_path = data_dir / "osm_i18n.json"
-    if osm_path.is_file():
-        if not eff_switches.get("osm", False):
-            print(f"[SKIP] Skipped {osm_path} (source 'osm' is disabled; pass --enable-osm to import).", flush=True)
-        else:
-            osm_db = json.loads(osm_path.read_text(encoding="utf-8"))
-            for sid, entry in osm_db.items():
-                if not isinstance(entry, dict) or not conn.execute("SELECT 1 FROM entities WHERE stable_id = ?", (sid,)).fetchone():
-                    continue
-                meta = entry.get("_osm") or {}
-                if meta.get("osm_id"):
-                    upsert_identifier(conn, sid, "osm", meta["osm_id"], "osm")
-                if meta.get("iso"):
-                    upsert_identifier(conn, sid, "iso3166_2", str(meta["iso"]).upper(), "osm")
-                for lang_code, val_obj in entry.items():
-                    if lang_code.startswith("_") or lang_code not in lang_rules:
-                        continue
-                    val = val_obj.get("value") if isinstance(val_obj, dict) else val_obj
-                    if val:
-                        upsert_translation(conn, sid, lang_code, "osm", str(val), lang_rules, now)
-            print(f"Imported OSM translations from {osm_path}", flush=True)
-
-    # 4. evidence_translations.json
+    # 3. evidence_translations.json
     ev_path = data_dir / "evidence_translations.json"
     if ev_path.is_file():
         ev_db = json.loads(ev_path.read_text(encoding="utf-8"))
@@ -731,7 +680,7 @@ def import_existing_caches(
                 )
         print(f"Imported web evidence from {ev_path}", flush=True)
 
-    # 5. transliterations_i18n.json
+    # 4. transliterations_i18n.json
     tr_path = data_dir / "transliterations_i18n.json"
     if tr_path.is_file():
         tr_db = json.loads(tr_path.read_text(encoding="utf-8"))
@@ -815,7 +764,7 @@ def sanitize_existing_db(conn: sqlite3.Connection, lang_rules: dict[str, dict]) 
                         if py_stem and len(py_stem) >= 3 and py_stem[:3] not in en_letters:
                             bad_wof_foreign_ids.append((r["id"],))
                 continue
-            if src not in ("wikidata", "wikidata_sitelink", "wikipedia", "geonames", "dr5hn", "osm", "web_evidence"):
+            if src not in ("wikidata", "wikidata_sitelink", "wikipedia", "geonames", "web_evidence"):
                 continue
             # River false-positives (e.g. Qi River / Qujiang River / 河川 on districts)
             if ("河川" in raw_v or raw_v.endswith(" River")) and "River" not in en_def:
@@ -918,10 +867,8 @@ def sanitize_existing_db(conn: sqlite3.Connection, lang_rules: dict[str, dict]) 
     return stats
 
 
-def resolve_all(conn: sqlite3.Connection, switches: dict[str, bool] | None = None) -> None:
+def resolve_all(conn: sqlite3.Connection) -> None:
     """Materialize `resolved_names` & update `translations.is_selected` inside SQLite."""
-    eff_switches = switches if switches is not None else resolve_source_switches()
-    disabled_sources = {src for src, enabled in eff_switches.items() if not enabled}
     source_meta = {
         r["source_code"]: (r["default_priority"], bool(r["counts_for_verification"]))
         for r in conn.execute("SELECT source_code, default_priority, counts_for_verification FROM sources")
@@ -942,13 +889,11 @@ def resolve_all(conn: sqlite3.Connection, switches: dict[str, bool] | None = Non
         for r in conn.execute("SELECT stable_id, lang_code, name_value FROM manual_overrides")
     }
 
-    # Load all valid translations from enabled sources grouped by (stable_id, lang_code) -> {source_code: name_value}
+    # Load all valid translations grouped by (stable_id, lang_code) -> {source_code: name_value}
     by_sid_lang: dict[tuple[str, str], dict[str, tuple[int, str]]] = {}
     for r in conn.execute(
         "SELECT id, stable_id, lang_code, source_code, name_value FROM translations WHERE script_valid = 1 ORDER BY is_preferred DESC, id ASC"
     ):
-        if r["source_code"] in disabled_sources:
-            continue
         key = (r["stable_id"], r["lang_code"])
         bucket = by_sid_lang.setdefault(key, {})
         if r["source_code"] not in bucket:
@@ -959,14 +904,12 @@ def resolve_all(conn: sqlite3.Connection, switches: dict[str, bool] | None = Non
 
     resolved_rows = []
     selected_ids: list[tuple[int,]] = []
-    default_order = [
-        k for k, _ in sorted(source_meta.items(), key=lambda x: x[1][0]) if k not in disabled_sources
-    ]
+    default_order = [k for k, _ in sorted(source_meta.items(), key=lambda x: x[1][0])]
 
     for lr in lang_rows:
         lang = lr["lang_code"]
         raw_order = json.loads(lr["priority_override_json"]) if lr["priority_override_json"] else default_order
-        order = [s for s in raw_order if s not in disabled_sources]
+        order = list(raw_order)
         if "override" not in order:
             order = ["override"] + list(order)
 
@@ -996,7 +939,7 @@ def resolve_all(conn: sqlite3.Connection, switches: dict[str, bool] | None = Non
             for src in eff_order:
                 if src in cands_with_id:
                     cand_tid, cand_val = cands_with_id[src]
-                    # Prevent untranslated foreign administrative titles on Wikidata/OSM (e.g.
+                    # Prevent untranslated foreign administrative titles on external sources (e.g.
                     # "Njësia administrative Cërrik", "Municipio de Caranavi") from overwriting clean WOF English names.
                     if (
                         lang == "en"
@@ -1071,7 +1014,7 @@ def resolve_all(conn: sqlite3.Connection, switches: dict[str, bool] | None = Non
 
             auth_vals = {
                 " ".join(ver_cands[s].strip().lower().split())
-                for s in ("cldr", "wikidata", "geonames", "osm")
+                for s in ("cldr", "wikidata", "geonames")
                 if s in ver_cands
             }
             has_conflict = 1 if (len(auth_vals) > 1 and level in ("adm0", "adm1", "adm2")) else 0
@@ -1098,24 +1041,16 @@ def resolve_all(conn: sqlite3.Connection, switches: dict[str, bool] | None = Non
 def export_runtime_packs(
     conn: sqlite3.Connection,
     output_dir: Path,
-    switches: dict[str, bool] | None = None,
 ) -> None:
     """Export Scheme-1 hierarchical `<lang>.json` (WITHOUT `fallback_langs`), `entities_index.json`, `coverage_report.json`, `conflicts_report.json`, and `manifest.json`."""
-    eff_switches = switches if switches is not None else resolve_source_switches()
     # Load entities & build hierarchy paths
     entities = {}
     for r in conn.execute("SELECT * FROM entities"):
         entities[r["stable_id"]] = dict(r)
 
-    # Collect identifiers per entity (excluding ODbL `osm` provenance when `osm` switch is off)
     ident_map: dict[str, dict[str, Any]] = {}
     by_iso, by_wd, by_gn, by_code = {}, {}, {}, {}
-    ident_sql = (
-        "SELECT stable_id, id_type, id_value FROM entity_identifiers"
-        if eff_switches.get("osm", False)
-        else "SELECT stable_id, id_type, id_value FROM entity_identifiers WHERE COALESCE(provenance, '') != 'osm'"
-    )
-    for r in conn.execute(ident_sql):
+    for r in conn.execute("SELECT stable_id, id_type, id_value FROM entity_identifiers"):
         sid, itype, ival = r["stable_id"], r["id_type"], r["id_value"]
         m = ident_map.setdefault(sid, {})
         if itype in ("iso3166_1_a2", "iso3166_2"):
@@ -1177,7 +1112,7 @@ def export_runtime_packs(
             resolved = {}
             counts: dict[str, int] = {
                 "override": 0, "cldr": 0, "wikidata": 0, "wikipedia": 0, "wikidata_sitelink": 0,
-                "geonames": 0, "dr5hn": 0, "osm": 0, "wof": 0, "web_evidence": 0,
+                "geonames": 0, "wof": 0, "web_evidence": 0,
                 "transliteration": 0, "english_fallback": 0, "local_fallback": 0,
             }
             verified_count = 0
@@ -1302,33 +1237,10 @@ def cmd_query(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
-def purge_disabled_sources(conn: sqlite3.Connection, switches: dict[str, bool]) -> dict[str, int]:
-    """Physically delete disabled ODbL source rows/tables from `terrabound_i18n.db`."""
-    stats = {"deleted_translations": 0, "deleted_identifiers": 0, "dropped_dr5hn_places": 0}
-    disabled = [src for src, enabled in switches.items() if not enabled]
-    with conn:
-        if disabled:
-            ph = ",".join("?" for _ in disabled)
-            cur = conn.execute(f"DELETE FROM translations WHERE source_code IN ({ph})", disabled)
-            stats["deleted_translations"] = cur.rowcount
-        if not switches.get("osm", False):
-            cur_id = conn.execute("DELETE FROM entity_identifiers WHERE provenance = 'osm'")
-            stats["deleted_identifiers"] = cur_id.rowcount
-        if not switches.get("dr5hn", False):
-            has_tbl = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'dr5hn_places'"
-            ).fetchone()
-            if has_tbl:
-                conn.execute("DROP TABLE dr5hn_places")
-                stats["dropped_dr5hn_places"] = 1
-    return stats
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    add_source_switch_args(parser)
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init-import", help="Initialize DB, import Schema 1 GeoJSON, and optionally import existing JSON caches")
@@ -1336,7 +1248,6 @@ def main() -> None:
     p_init.add_argument("--import-caches-dir", type=Path, help="Optional directory containing data/i18n_work/*.json caches")
 
     sub.add_parser("resolve", help="Recompute resolved_names, verified status, and conflicts inside SQLite")
-    sub.add_parser("purge-disabled", help="Physically delete disabled ODbL sources (osm/dr5hn) from SQLite and re-resolve")
 
     p_exp = sub.add_parser("export", help="Export runtime JSON packs (without fallback_langs) from SQLite")
     p_exp.add_argument("--output", type=Path, default=DEFAULT_EXPORT_DIR)
@@ -1360,30 +1271,25 @@ def main() -> None:
     conn = open_db(args.db)
     try:
         cfg, lang_rules = sync_config_to_db(conn, args.config)
-        switches = resolve_source_switches(cfg, enable_osm=args.enable_osm, enable_dr5hn=args.enable_dr5hn)
         if args.command == "init-import":
             started = utc_now()
             cnt = import_geojson(conn, args.input, lang_rules)
             print(f"Imported {cnt:,} entities from {args.input} into {args.db}", flush=True)
             if args.import_caches_dir:
-                import_existing_caches(conn, args.import_caches_dir, lang_rules, switches=switches)
-            resolve_all(conn, switches=switches)
+                import_existing_caches(conn, args.import_caches_dir, lang_rules)
+            resolve_all(conn)
             conn.execute(
                 "INSERT INTO pipeline_runs(stage, started_at, finished_at, details_json) VALUES ('init-import', ?, ?, ?)",
-                (started, utc_now(), json.dumps({"entities": cnt, "source_switches": switches})),
+                (started, utc_now(), json.dumps({"entities": cnt})),
             )
             conn.commit()
         elif args.command == "resolve":
             clean_stats = sanitize_existing_db(conn, lang_rules)
             if any(clean_stats.values()):
                 print(f"Sanitized DB before resolve: {clean_stats}", flush=True)
-            resolve_all(conn, switches=switches)
-        elif args.command == "purge-disabled":
-            p_stats = purge_disabled_sources(conn, switches)
-            print(f"Purged disabled sources ({switches}): {p_stats}", flush=True)
-            resolve_all(conn, switches=switches)
+            resolve_all(conn)
         elif args.command == "export":
-            export_runtime_packs(conn, args.output, switches=switches)
+            export_runtime_packs(conn, args.output)
         elif args.command == "override":
             conn.execute(
                 """
@@ -1398,7 +1304,7 @@ def main() -> None:
                 (args.id, args.lang, args.value, args.reason, args.reviewer, utc_now()),
             )
             conn.commit()
-            resolve_all(conn, switches=switches)
+            resolve_all(conn)
         elif args.command == "query":
             cmd_query(conn, args)
     finally:

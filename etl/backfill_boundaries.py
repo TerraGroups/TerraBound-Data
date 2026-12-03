@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
 """
 Backfill Polygon/MultiPolygon boundaries for WOF Point-only county/region records
-and missing countries (`BQ`, `KO`/`XK`, `SJ`) with explicit license gating:
+and missing countries (`BQ`, `KO`/`XK`, `SJ`) from permissive sources only:
 
-Permissive (No Share-Alike, enabled by default):
   1. Local permissive GeoJSON directory (`--local-backfill-dir`, e.g. IGN Etalab, TIGER, HDX COD-AB)
   2. Natural Earth 10m Admin-0 (`BQ`, `KO`/`XK`, `SJ`) & Admin-1 (`ne_10m_admin_1_states_provinces`, CC0)
   3. geoBoundaries `gbOpen` REST API (`ADM1`/`ADM2`/`ADM3`), strictly enforcing `boundaryLicense`
      against permissive non-Share-Alike licenses (rejecting `ODbL`, `CC BY-SA`, and non-commercial layers)
-
-Optional Share-Alike (disabled by default; toggle via `compliance.source_switches.osm` or `--enable-osm`):
-  4. OpenStreetMap Overpass API (`ODbL-1.0`, matched by Wikidata QID)
 
 Also supports `--extract-gaps-from <WOF_DB_OR_TAR>` to build or refresh `wof_boundary_gaps.json`
 with point coordinates (`coords: [lon, lat]`), `wd_id`, `gn_id`, and `iso3166_2`.
@@ -27,8 +23,8 @@ from typing import Any
 import unicodedata
 
 import requests
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon, mapping, shape
-from shapely.ops import polygonize, unary_union
+from shapely.geometry import MultiPolygon, Point, Polygon, mapping, shape
+from shapely.ops import unary_union
 from shapely.strtree import STRtree
 from shapely.validation import make_valid
 
@@ -49,10 +45,6 @@ DEFAULT_GAPS = ROOT / "data" / "wof_raw" / "wof_boundary_gaps.json"
 DEFAULT_OUT = ROOT / "data" / "wof_raw" / "supplemental_boundaries.json"
 DEFAULT_CACHE = ROOT / "data" / "wof_raw" / ".backfill_cache"
 
-OVERPASS_URLS = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-]
 NE_ADMIN0_URL = (
     "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/"
     "geojson/ne_10m_admin_0_countries.geojson"
@@ -167,14 +159,6 @@ def load_etl_config(config_path: Path | None) -> dict[str, Any]:
     if config_path and Path(config_path).is_file():
         return json.loads(Path(config_path).read_text(encoding="utf-8"))
     return {}
-
-
-def is_osm_enabled(cfg: dict[str, Any], cli_override: bool | None = None) -> bool:
-    if cli_override is not None:
-        return bool(cli_override)
-    compliance = cfg.get("compliance") or {}
-    switches = compliance.get("source_switches") or {}
-    return bool(switches.get("osm", False))
 
 
 def is_permissive_gb_license(license_str: str | None, custom_allowed: list[str] | None = None) -> bool:
@@ -998,122 +982,21 @@ def backfill_from_geoboundaries(
     return stats
 
 
-def _overpass_query(ql: str) -> dict[str, Any]:
-    for attempt in range(1, 4):
-        for url in OVERPASS_URLS:
-            try:
-                r = requests.post(url, data={"data": ql}, headers=HEADERS, timeout=60)
-                if r.status_code == 200:
-                    return r.json()
-                if r.status_code in (429, 502, 503, 504):
-                    time.sleep(2 * attempt)
-            except Exception:
-                time.sleep(1.5 * attempt)
-    return {}
-
-
-def _relation_to_geom(el: dict[str, Any]) -> dict[str, Any] | None:
-    members = el.get("members") or []
-    outer_lines = []
-    inner_lines = []
-    for m in members:
-        if m.get("type") != "way":
-            continue
-        pts = [(g["lon"], g["lat"]) for g in (m.get("geometry") or []) if "lon" in g and "lat" in g]
-        if len(pts) < 2:
-            continue
-        role = m.get("role") or "outer"
-        line = LineString(pts)
-        if role == "inner":
-            inner_lines.append(line)
-        else:
-            outer_lines.append(line)
-    if not outer_lines:
-        return None
-    outer_polys = list(polygonize(outer_lines))
-    if not outer_polys:
-        return None
-    geom = unary_union(outer_polys)
-    if inner_lines:
-        inner_polys = list(polygonize(inner_lines))
-        if inner_polys:
-            geom = geom.difference(unary_union(inner_polys))
-    if geom.is_empty or geom.area <= 0:
-        return None
-    if not geom.is_valid:
-        geom = make_valid(geom)
-    if geom.geom_type == "GeometryCollection":
-        polys = [g for g in geom.geoms if g.geom_type in ("Polygon", "MultiPolygon") and g.area > 0]
-        if not polys:
-            return None
-        geom = unary_union(polys)
-    if geom.geom_type not in ("Polygon", "MultiPolygon") or geom.is_empty or geom.area <= 0:
-        return None
-    return sanitize_and_validate_polygon(mapping(geom))
-
-
-def backfill_from_osm_overpass(
-    point_records: list[dict[str, Any]],
+def _purge_non_permissive_entries(
     by_wof_id: dict[str, Any],
-    *,
-    batch_size: int = 30,
-    excluded_countries: set[str] | None = None,
+    by_country: dict[str, Any],
+    allowed_licenses: list[str] | None = None,
 ) -> int:
-    """Optional ODbL-1.0 OSM Overpass backfill (only invoked when OSM switch is enabled)."""
-    excl = {c.upper() for c in (excluded_countries or set())}
-    qid_to_recs: dict[str, list[dict[str, Any]]] = {}
-    for rec in point_records:
-        wid = str(rec["wof_id"])
-        cc = str(rec.get("iso_country") or "").upper().strip()
-        qid = rec.get("wd_id")
-        if qid and wid not in by_wof_id and cc not in excl:
-            qid_to_recs.setdefault(str(qid), []).append(rec)
-
-    qids = sorted(qid_to_recs)
-    if not qids:
-        return 0
-    print(f"[OSM Overpass ODbL-1.0] Querying {len(qids)} Wikidata QIDs (batches of {batch_size})...")
-    matched_osm = 0
-    for i in range(0, len(qids), batch_size):
-        batch = qids[i : i + batch_size]
-        regex = "|".join(batch)
-        ql = f'[out:json][timeout:60];relation["boundary"="administrative"]["wikidata"~"^({regex})$"];out geom;'
-        data = _overpass_query(ql)
-        for el in data.get("elements") or []:
-            qid = (el.get("tags") or {}).get("wikidata")
-            if not qid or qid not in qid_to_recs:
-                continue
-            geo = _relation_to_geom(el)
-            if not geo:
-                continue
-            for rec in qid_to_recs[qid]:
-                by_wof_id[str(rec["wof_id"])] = {
-                    "wof_id": rec["wof_id"],
-                    "placetype": rec["placetype"],
-                    "iso_country": rec["iso_country"],
-                    "name": rec["name"],
-                    "source": f"osm:relation/{el['id']}",
-                    "license": "ODbL-1.0",
-                    "geometry": geo,
-                }
-                matched_osm += 1
-        print(f"  Batch {i // batch_size + 1}/{(len(qids) + batch_size - 1) // batch_size}: matched={matched_osm}")
-        time.sleep(1.0)
-    return matched_osm
-
-
-def purge_osm_entries(by_wof_id: dict[str, Any], by_country: dict[str, Any]) -> int:
-    """Remove any `osm:*` or `ODbL*` entries from supplemental boundary dictionaries."""
+    """Drop any pre-existing non-permissive or Share-Alike records before merging new results."""
     removed = 0
     for store in (by_wof_id, by_country):
         drop_keys = [
             k
             for k, v in store.items()
             if isinstance(v, dict)
-            and (
-                str(v.get("source") or "").lower().startswith("osm:")
-                or "odbl" in str(v.get("license") or "").lower()
-            )
+            and v.get("license")
+            and str(v.get("license")) != "local_verified_permissive"
+            and not is_permissive_gb_license(str(v.get("license")), allowed_licenses)
         ]
         for k in drop_keys:
             del store[k]
@@ -1128,11 +1011,6 @@ def main() -> None:
     parser.add_argument("--extract-gaps-from", type=Path, help="Optional WOF .db or .tar* archive to extract/refresh --gaps first")
     parser.add_argument("--local-backfill-dir", type=Path, help="Optional local permissive GeoJSON directory (<ISO2>_adm1|adm2|adm3.geojson)")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUT)
-    parser.add_argument("--batch-size", type=int, default=30)
-
-    osm_grp = parser.add_mutually_exclusive_group()
-    osm_grp.add_argument("--enable-osm", dest="osm_override", action="store_const", const=True, help="Enable optional ODbL-1.0 OSM Overpass backfill")
-    osm_grp.add_argument("--disable-osm", dest="osm_override", action="store_const", const=False, help="Disable ODbL-1.0 OSM Overpass backfill")
 
     gb_grp = parser.add_mutually_exclusive_group()
     gb_grp.add_argument("--enable-geoboundaries", dest="gb_override", action="store_const", const=True, help="Enable permissive geoBoundaries gbOpen backfill")
@@ -1145,7 +1023,6 @@ def main() -> None:
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE, help="Cache for downloaded Natural Earth / geoBoundaries layers (delete to refresh)")
     parser.add_argument("--no-cache", action="store_true", help="Always download Natural Earth / geoBoundaries layers")
     parser.add_argument("--rebuild", action="store_true", help="Ignore the existing --output and rebuild every entry from the enabled sources")
-    parser.add_argument("--purge-osm", action="store_true", help="Strip existing `osm:*` / `ODbL` entries from --output before saving (implied when OSM is disabled)")
     args = parser.parse_args()
 
     cfg = load_etl_config(args.config)
@@ -1153,7 +1030,6 @@ def main() -> None:
     excluded = {str(c).upper() for c in (compliance.get("mandatory_excluded_countries") or [])}
     perm_cfg = compliance.get("permissive_backfill") or {}
 
-    use_osm = is_osm_enabled(cfg, args.osm_override)
     use_ne = bool(perm_cfg.get("enable_natural_earth", True)) if args.ne_override is None else bool(args.ne_override)
     use_gb = bool(perm_cfg.get("enable_geoboundaries", True)) if args.gb_override is None else bool(args.gb_override)
     allowed_gb_licenses = perm_cfg.get("allowed_geoboundaries_licenses")
@@ -1175,12 +1051,9 @@ def main() -> None:
     by_wof_id: dict[str, Any] = dict(existing.get("by_wof_id") or {})
     by_country: dict[str, Any] = dict(existing.get("by_country") or {})
 
-    # With the ODbL switch off, existing OSM entries would block permissive sources (every stage skips
-    # already-filled wof_ids) and are dropped by stitcher.py anyway, so always purge them.
-    if args.purge_osm or not use_osm:
-        purged = purge_osm_entries(by_wof_id, by_country)
-        if purged:
-            print(f"Purged {purged} existing OSM/ODbL records from {args.output}")
+    purged = _purge_non_permissive_entries(by_wof_id, by_country, allowed_gb_licenses)
+    if purged:
+        print(f"Purged {purged} existing non-permissive records from {args.output}")
 
     # 0. Natural Earth Admin-0 (CC0): infer empty `iso_country` and guard against cross-country matches
     http = requests.Session() if args.no_cache else CachingSession(args.cache_dir)
@@ -1226,20 +1099,6 @@ def main() -> None:
             country_shapes=country_shapes,
         )
         print(f"[geoBoundaries Permissive] Stats: {gb_stats}")
-
-    # 4. Optional OSM Overpass API (ODbL-1.0)
-    if use_osm:
-        backfill_from_osm_overpass(
-            point_records,
-            by_wof_id,
-            batch_size=args.batch_size,
-            excluded_countries=excluded,
-        )
-    else:
-        print(
-            "[SKIP] OSM Overpass backfill is disabled (ODbL-1.0 switch is off; "
-            "pass --enable-osm or set compliance.source_switches.osm=true to enable)."
-        )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(

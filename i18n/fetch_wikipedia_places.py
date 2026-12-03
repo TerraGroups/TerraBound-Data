@@ -473,7 +473,7 @@ def backfill_cache_from_wikidata(
         if country_filter and cc not in country_filter:
             continue
 
-        # 1. Hydrate immediately from local caches (`concordances_i18n.json` + `dr5hn_places`) without network calls
+        # 1. Hydrate immediately from local cache (`concordances_i18n.json`) without network calls
         if local_coords and qid in local_coords and (rec.get("lat") is None or rec.get("lon") is None):
             rec["lat"], rec["lon"] = local_coords[qid]
             coords_filled += 1
@@ -643,19 +643,11 @@ def main() -> None:
         default=ROOT / "data" / "geonames" / "allCountries.txt",
         help="Optional permissive GeoNames allCountries.txt (`CC-BY 4.0`) for offline QID coordinate hydration",
     )
-    dr_grp = parser.add_mutually_exclusive_group()
-    dr_grp.add_argument("--enable-dr5hn", dest="enable_dr5hn", action="store_const", const=True, help="Allow hydrating local coordinates from `dr5hn_places` (ODbL-1.0)")
-    dr_grp.add_argument("--disable-dr5hn", dest="enable_dr5hn", action="store_const", const=False, help="Skip `dr5hn_places` coordinate hydration (use GeoNames CC-BY + Wikidata P625 CC0)")
     parser.add_argument("--only-missing-territories", action="store_true", help="Only scrape CLDR territories not already in entities(level='country')")
     args = parser.parse_args()
 
     conn = open_db(args.db)
     _cfg, lang_rules = sync_config_to_db(conn, args.config)
-    use_dr5hn = (
-        bool((_cfg.get("source_switches") or {}).get("dr5hn", False))
-        if args.enable_dr5hn is None
-        else bool(args.enable_dr5hn)
-    )
     country_filter = {c.strip().upper() for c in args.countries.split(",") if c.strip()} or None
 
     db_countries = {
@@ -785,13 +777,6 @@ def main() -> None:
                                     local_coords.setdefault(qid, (glat, glon))
                             except ValueError:
                                 pass
-        # 1b. Optional ODbL `dr5hn_places` cache (only when dr5hn switch is explicitly enabled)
-        if use_dr5hn:
-            try:
-                for r in conn.execute("SELECT wd_qid, lat, lon FROM dr5hn_places WHERE wd_qid IS NOT NULL AND lat IS NOT NULL AND lon IS NOT NULL"):
-                    local_coords.setdefault(r[0], (float(r[1]), float(r[2])))
-            except sqlite3.OperationalError:
-                pass
         c_filled, l_filled = backfill_cache_from_wikidata(
             cache,
             country_filter=country_filter,

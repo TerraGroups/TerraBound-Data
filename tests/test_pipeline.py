@@ -1143,8 +1143,8 @@ class DownloadTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(),b"old database")
 
 
-class SourceSwitchAndPermissiveBackfillTests(unittest.TestCase):
-    def test_etl_permissive_license_gate_geoboundaries_and_osm_switch(self):
+class PermissiveBackfillTests(unittest.TestCase):
+    def test_etl_permissive_license_gate_and_geoboundaries(self):
         import backfill_boundaries as bf
 
         # 1. Strict permissive license gate accepts CC BY 4.0 / CC0 / Public Domain / Etalab and rejects ODbL / CC BY-SA / GADM / NC
@@ -1279,24 +1279,20 @@ class SourceSwitchAndPermissiveBackfillTests(unittest.TestCase):
             self.assertEqual(local_hits, 1)
             self.assertIn("9002", by_wof_id)
 
-            # 4. stitcher.filter_supplemental_boundaries honors allow_osm switch without losing permissive records
+            # 4. stitcher.filter_supplemental_boundaries rejects ODbL/Share-Alike records while keeping permissive ones
             mixed_supp = {
                 "by_wof_id": {
                     "9001": by_wof_id["9001"],
-                    "9999": {"wof_id": 9999, "source": "osm:relation/123", "license": "ODbL-1.0", "geometry": polygon()},
+                    "9999": {"wof_id": 9999, "source": "third_party:123", "license": "ODbL-1.0", "geometry": polygon()},
                 },
                 "by_country": {
                     "XK": {"iso_country": "XK", "source": "natural_earth_10m", "license": "CC0-1.0", "geometry": polygon()},
                 },
             }
-            kept_wof_off, kept_cc_off, skipped_off = stitcher.filter_supplemental_boundaries(mixed_supp, allow_osm=False)
+            kept_wof_off, kept_cc_off, skipped_off = stitcher.filter_supplemental_boundaries(mixed_supp)
             self.assertEqual(skipped_off, 1)
             self.assertEqual(set(kept_wof_off), {"9001"})
             self.assertEqual(set(kept_cc_off), {"XK"})
-
-            kept_wof_on, _, skipped_on = stitcher.filter_supplemental_boundaries(mixed_supp, allow_osm=True)
-            self.assertEqual(skipped_on, 0)
-            self.assertEqual(set(kept_wof_on), {"9001", "9999"})
 
             # 5. Natural Earth Admin-0 Kosovo (ISO_A2_EH="XK") fills both `KO` and `XK` aliases
             ne_kosovo = {
@@ -1449,7 +1445,7 @@ class SourceSwitchAndPermissiveBackfillTests(unittest.TestCase):
             (d / "BB_odbl.geojson").write_text(json.dumps(fc), encoding="utf-8")
             (d / "sources.json").write_text(json.dumps({"schema_version": 1, "files": {
                 "AA_ok.geojson": {"source": "ok_src", "license": "Licence Ouverte v2.0 (Etalab)", "placetypes": ["county"]},
-                "BB_odbl.geojson": {"source": "osm_src", "license": "Open Data Commons Open Database License 1.0"},
+                "BB_odbl.geojson": {"source": "odbl_src", "license": "Open Data Commons Open Database License 1.0"},
             }}), encoding="utf-8")
             recs = [
                 {"wof_id": 1, "placetype": "county", "iso_country": "AA", "name": "Alpha", "coords": [1.0, 1.0]},
@@ -1561,7 +1557,7 @@ class SourceSwitchAndPermissiveBackfillTests(unittest.TestCase):
                     archive.addfile(member, io.BytesIO(raw))
             (root / "supp.json").write_text(json.dumps(supp), encoding="utf-8")
             (root / "config.json").write_text(json.dumps({
-                "compliance": {"mandatory_excluded_countries": [], "source_switches": {"osm": False}},
+                "compliance": {"mandatory_excluded_countries": []},
                 "custom_overlays": [], "stitcher": {"output_geojson_path": "out.geojson"},
             }), encoding="utf-8")
             out = root / "out.geojson"
@@ -1595,20 +1591,22 @@ class SourceSwitchAndPermissiveBackfillTests(unittest.TestCase):
         rest = stitcher.residual_geometry(region, half)
         self.assertAlmostEqual(shape(rest).area, 2.0, places=6)
 
-    def test_i18n_osm_and_dr5hn_switches_and_permissive_fallbacks(self):
-        import subprocess
+    def test_i18n_permissive_resolution_and_export(self):
         from i18n import db_manager
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            db_path = root / "switch_test.db"
+            db_path = root / "permissive_test.db"
             cfg_path = ROOT / "i18n" / "config.json"
             conn = db_manager.open_db(db_path)
             try:
                 cfg, lang_rules = db_manager.sync_config_to_db(conn, cfg_path)
-                # Default config has both ODbL sources switched OFF
-                default_sw = db_manager.resolve_source_switches(cfg)
-                self.assertEqual(default_sw, {"osm": False, "dr5hn": False})
+                self.assertNotIn("source_switches", cfg)
+                prio = cfg.get("default_source_priority") or []
+                self.assertNotIn("osm", prio)
+                self.assertNotIn("dr5hn", prio)
+                for lang_cfg in cfg.get("languages") or []:
+                    self.assertNotIn("osm_tags", lang_cfg)
 
                 now = db_manager.utc_now()
                 conn.execute(
@@ -1620,64 +1618,26 @@ class SourceSwitchAndPermissiveBackfillTests(unittest.TestCase):
                     ("wof_555", "adm3", "FR", "COUNTRY_FR", "Testville", "Testville", now),
                 )
                 db_manager.upsert_identifier(conn, "COUNTRY_FR", "iso3166_1_a2", "FR", "wof")
-                db_manager.upsert_identifier(conn, "wof_555", "iso3166_2", "FR-OSM", "osm")
                 db_manager.upsert_translation(conn, "COUNTRY_FR", "zh", "cldr", "法国", lang_rules, now)
-                db_manager.upsert_translation(conn, "wof_555", "zh", "dr5hn", "德尔五译名", lang_rules, now)
-                db_manager.upsert_translation(conn, "wof_555", "zh", "osm", "奥斯姆译名", lang_rules, now)
                 db_manager.upsert_translation(conn, "wof_555", "zh", "wof", "沃夫宽松译名", lang_rules, now)
                 conn.commit()
 
-                # (A) Default switches OFF -> ignores dr5hn & osm, selects permissive wof, omits osm ISO identifier
-                db_manager.resolve_all(conn, switches={"osm": False, "dr5hn": False})
-                zh_off, src_off = conn.execute(
+                db_manager.resolve_all(conn)
+                zh_val, src_val = conn.execute(
                     "SELECT final_name, chosen_source FROM resolved_names WHERE stable_id='wof_555' AND lang_code='zh'"
                 ).fetchone()
-                self.assertEqual((zh_off, src_off), ("沃夫宽松译名", "wof"))
-                out_off = root / "packs_off"
-                db_manager.export_runtime_packs(conn, out_off, switches={"osm": False, "dr5hn": False})
-                idx_off = json.loads((out_off / "entities_index.json").read_text(encoding="utf-8"))
-                self.assertNotIn("iso", idx_off["entities"]["wof_555"])
+                self.assertEqual((zh_val, src_val), ("沃夫宽松译名", "wof"))
 
-                # (B) Toggle OSM ON -> selects osm and exports osm ISO identifier without re-ingesting
-                db_manager.resolve_all(conn, switches={"osm": True, "dr5hn": False})
-                zh_osm, src_osm = conn.execute(
-                    "SELECT final_name, chosen_source FROM resolved_names WHERE stable_id='wof_555' AND lang_code='zh'"
-                ).fetchone()
-                self.assertEqual((zh_osm, src_osm), ("奥斯姆译名", "osm"))
-                out_osm = root / "packs_osm"
-                db_manager.export_runtime_packs(conn, out_osm, switches={"osm": True, "dr5hn": False})
-                idx_osm = json.loads((out_osm / "entities_index.json").read_text(encoding="utf-8"))
-                self.assertEqual(idx_osm["entities"]["wof_555"]["iso"], "FR-OSM")
-
-                # (C) Toggle dr5hn ON -> dr5hn (priority 45) beats osm (priority 50)
-                db_manager.resolve_all(conn, switches={"osm": True, "dr5hn": True})
-                zh_dr, src_dr = conn.execute(
-                    "SELECT final_name, chosen_source FROM resolved_names WHERE stable_id='wof_555' AND lang_code='zh'"
-                ).fetchone()
-                self.assertEqual((zh_dr, src_dr), ("德尔五译名", "dr5hn"))
-
-                # (D) Physical purge removes disabled source rows cleanly
-                purged = db_manager.purge_disabled_sources(conn, {"osm": False, "dr5hn": False})
-                self.assertEqual(purged["deleted_translations"], 2)
-                self.assertEqual(purged["deleted_identifiers"], 1)
+                out_dir = root / "packs"
+                db_manager.export_runtime_packs(conn, out_dir)
+                cov = json.loads((out_dir / "coverage_report.json").read_text(encoding="utf-8"))
+                zh_cov = cov["languages"]["zh"]
+                self.assertNotIn("osm", zh_cov)
+                self.assertNotIn("dr5hn", zh_cov)
+                self.assertEqual(zh_cov["cldr"], 1)
+                self.assertEqual(zh_cov["wof"], 1)
             finally:
                 conn.close()
-
-            # (E) CLI scripts skip cleanly with exit 0 when switches are off
-            sample_gj = ROOT / "data/sample/sample.geojson"
-            p_osm = subprocess.run(
-                [sys.executable, str(ROOT / "i18n/osm_enricher.py"), "--input", str(sample_gj), "--db", str(db_path)],
-                capture_output=True, text=True, encoding="utf-8",
-            )
-            self.assertEqual(p_osm.returncode, 0, p_osm.stderr)
-            self.assertIn("[SKIP]", p_osm.stdout)
-
-            p_dr = subprocess.run(
-                [sys.executable, str(ROOT / "i18n/ingest_dr5hn.py"), "--db", str(db_path)],
-                capture_output=True, text=True, encoding="utf-8",
-            )
-            self.assertEqual(p_dr.returncode, 0, p_dr.stderr)
-            self.assertIn("[SKIP]", p_dr.stdout)
 
 
 if __name__ == "__main__":

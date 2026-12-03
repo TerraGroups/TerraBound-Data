@@ -18,7 +18,8 @@ python -m unittest discover -s tests -v
 - [数据流水线总览](https://terragroups.github.io/TerraBound-Docs/zh/docs/data-pipelines/overview/)
 - [边界采集与拓扑缝合（`etl/`）](https://terragroups.github.io/TerraBound-Docs/zh/docs/data-pipelines/etl-boundaries/)
 - [多语言词典构建（`i18n/`）](https://terragroups.github.io/TerraBound-Docs/zh/docs/data-pipelines/i18n-dictionaries/)
-- [数据来源与许可合规（ODbL 与宽松许可边界）](https://terragroups.github.io/TerraBound-Docs/zh/docs/data-pipelines/provenance-license/)
+- [国家级基础元数据（`i18n/build_adm0_meta.py`）](https://terragroups.github.io/TerraBound-Docs/zh/docs/data-pipelines/adm0-metadata/)
+- [数据来源与许可合规](https://terragroups.github.io/TerraBound-Docs/zh/docs/data-pipelines/provenance-license/)
 
 ## 许可说明
 

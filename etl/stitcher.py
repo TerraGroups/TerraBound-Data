@@ -68,41 +68,34 @@ def load_config(path):
         return json.load(source)
 
 
-def resolve_etl_osm_enabled(cfg: dict, cli_override: bool | None = None) -> bool:
-    if cli_override is not None:
-        return bool(cli_override)
-    switches = (cfg.get("compliance") or {}).get("source_switches") or {}
-    return bool(switches.get("osm", False))
-
-
-def filter_supplemental_boundaries(supp_data: dict, allow_osm: bool = False) -> tuple[dict, dict, int]:
-    """Filter `supplemental_boundaries.json` according to the OSM/ODbL source switch."""
+def filter_supplemental_boundaries(supp_data: dict) -> tuple[dict, dict, int]:
+    """Filter `supplemental_boundaries.json` to strictly exclude Share-Alike or non-permissive entries."""
     raw_wof = (supp_data or {}).get("by_wof_id") or {}
     raw_cc = (supp_data or {}).get("by_country") or {}
-    if allow_osm:
-        return dict(raw_wof), dict(raw_cc), 0
 
-    def _is_osm_or_odbl(entry: object) -> bool:
+    def _is_non_permissive(entry: object) -> bool:
         if not isinstance(entry, dict):
             return False
-        src = str(entry.get("source") or "").strip().lower()
         lic = str(entry.get("license") or "").strip().lower()
-        return src.startswith("osm:") or "odbl" in lic
+        return any(
+            bad in lic
+            for bad in ("odbl", "open database license", "by-sa", "share-alike", "sharealike", "non-commercial", "noncommercial", "gadm")
+        )
 
     skipped = 0
     kept_wof = {}
     for k, v in raw_wof.items():
-        if _is_osm_or_odbl(v):
+        if _is_non_permissive(v):
             skipped += 1
         else:
             kept_wof[k] = v
     kept_cc = {}
     for k, v in raw_cc.items():
-        if _is_osm_or_odbl(v):
+        if _is_non_permissive(v):
             skipped += 1
         else:
             kept_cc[k] = v
-    return kept_cc and kept_wof or kept_wof, kept_cc, skipped
+    return kept_wof, kept_cc, skipped
 
 def unit(code, name, stable_id, scheme, local_type=None):
     obj = {"code": str(code), "name": name, "stable_id": stable_id, "code_scheme": scheme}
@@ -357,7 +350,7 @@ def _wof_county_to_feature(record, parents, countries_by_iso, decimals=None, rep
     stable_id = f"wof_{entity_id}"
     c_info = countries_by_iso.get(country)
     if isinstance(c_info, dict) and "name" in c_info:
-        adm0_unit = unit(country, c_info["name"], f"COUNTRY_{country}", "iso3166-1", local_type="Country")
+        adm0_unit = unit(country, c_info["name"], f"COUNTRY_{country}", "iso3166-1", local_type=c_info.get("local_type", "Country"))
         if c_info.get("names"):
             adm0_unit["names"] = c_info["names"]
         if c_info.get("concordances"):
@@ -1158,7 +1151,7 @@ def _wof_parent_to_feature(record, parents, countries_by_iso, placetype, decimal
     c_info = countries_by_iso.get(country)
     adm0_ltype = "Dependency" if placetype == "dependency" else "Country"
     if isinstance(c_info, dict) and "name" in c_info:
-        adm0_unit = unit(country, c_info["name"], f"COUNTRY_{country}", "iso3166-1", local_type=adm0_ltype)
+        adm0_unit = unit(country, c_info["name"], f"COUNTRY_{country}", "iso3166-1", local_type=c_info.get("local_type", adm0_ltype))
         if c_info.get("names"):
             adm0_unit["names"] = c_info["names"]
         if c_info.get("concordances"):
@@ -1231,9 +1224,6 @@ def main():
     parser.add_argument("--repair-wof", action="store_true", help="Repair or skip invalid/incomplete raw WOF county geometries and hierarchies")
     parser.add_argument("--supplemental-boundaries", help="Optional JSON from backfill_boundaries.py for Point-only WOF records and missing countries")
     parser.add_argument("--fallback-missing-counties", action="store_true", help="Emit macrocounty/region/country faces for countries without county polygons")
-    osm_grp = parser.add_mutually_exclusive_group()
-    osm_grp.add_argument("--enable-osm", dest="osm_override", action="store_const", const=True, help="Allow ODbL-1.0 OSM entries from --supplemental-boundaries")
-    osm_grp.add_argument("--disable-osm", dest="osm_override", action="store_const", const=False, help="Exclude ODbL-1.0 OSM entries from --supplemental-boundaries")
     parser.add_argument("--quantize", type=int, help="Disabled pending shared-boundary and metric error validation")
     args = parser.parse_args()
     if args.quantize is not None:
@@ -1259,16 +1249,12 @@ def main():
         raise FileNotFoundError(source)
     supp_by_wof_id = {}
     supp_by_country = {}
-    allow_osm = resolve_etl_osm_enabled(cfg, getattr(args, "osm_override", None))
     supp_path = Path(args.supplemental_boundaries) if args.supplemental_boundaries else (root / "data/wof_raw/supplemental_boundaries.json")
     if supp_path.is_file():
         supp_data = json.loads(supp_path.read_text(encoding="utf-8"))
-        supp_by_wof_id, supp_by_country, skipped_osm = filter_supplemental_boundaries(supp_data, allow_osm=allow_osm)
-        if skipped_osm:
-            print(
-                f"[Compliance] Skipped {skipped_osm} ODbL/OSM supplemental boundary records "
-                "(pass --enable-osm or set compliance.source_switches.osm=true to include)."
-            )
+        supp_by_wof_id, supp_by_country, skipped_non_permissive = filter_supplemental_boundaries(supp_data)
+        if skipped_non_permissive:
+            print(f"[Compliance] Skipped {skipped_non_permissive} Share-Alike/non-permissive supplemental boundary records.")
 
     excluded = {c.upper() for c in cfg.get("compliance", {}).get("mandatory_excluded_countries", [])}
     overlay_countries = {
@@ -1354,6 +1340,7 @@ def main():
                                 "name": {"zh": c_zh, "en": c_en},
                                 "names": c_names,
                                 "concordances": {"wd": c_conc.get("wd:id"), "gn": c_conc.get("gn:id")},
+                                "local_type": "Dependency" if placetype == "dependency" else "Country",
                             }
                     if args.fallback_missing_counties and country not in excluded and len(country) == 2 and gtype in ("Polygon", "MultiPolygon"):
                         staged_fallbacks.write(json.dumps(record, ensure_ascii=False) + "\n")

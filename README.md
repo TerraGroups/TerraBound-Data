@@ -18,7 +18,8 @@ All detailed ETL commands, Tianditu authoritative China overlay replacement step
 - [Data Pipelines Overview](https://terragroups.github.io/TerraBound-Docs/docs/data-pipelines/overview/)
 - [ETL & Boundary Stitching (`etl/`)](https://terragroups.github.io/TerraBound-Docs/docs/data-pipelines/etl-boundaries/)
 - [Multi-Language Dictionaries (`i18n/`)](https://terragroups.github.io/TerraBound-Docs/docs/data-pipelines/i18n-dictionaries/)
-- [Data Provenance & Licensing (ODbL vs. Permissive)](https://terragroups.github.io/TerraBound-Docs/docs/data-pipelines/provenance-license/)
+- [ADM0 Country Metadata (`i18n/build_adm0_meta.py`)](https://terragroups.github.io/TerraBound-Docs/docs/data-pipelines/adm0-metadata/)
+- [Data Provenance & Licensing](https://terragroups.github.io/TerraBound-Docs/docs/data-pipelines/provenance-license/)
 
 ## License
 

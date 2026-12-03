@@ -570,7 +570,7 @@ def main() -> None:
                     SELECT stable_id, source_code, name_value
                     FROM translations
                     WHERE lang_code = 'en'
-                      AND source_code IN ('wikidata', 'wikidata_sitelink', 'wikipedia', 'osm')
+                      AND source_code IN ('wikidata', 'wikidata_sitelink', 'wikipedia')
                     """
                 )
                 if has_untranslated_foreign_admin_prefix(r["name_value"])

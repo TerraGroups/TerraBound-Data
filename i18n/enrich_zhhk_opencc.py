@@ -3,9 +3,6 @@
 Upgrade `zh-hk` entries in `terrabound_i18n.db` that currently rely on
 `transliteration` / `english_fallback` / `local_fallback` by converting
 authoritative `zh` names via OpenCC (`s2hk`, Apache-2.0).
-
-Acts as the primary permissive replacement for `zh-hk` OpenStreetMap tags when
-`osm` is disabled.
 """
 from __future__ import annotations
 
@@ -21,10 +18,8 @@ except Exception:
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "i18n"))
 from db_manager import (
-    add_source_switch_args,
     open_db,
     resolve_all,
-    resolve_source_switches,
     sync_config_to_db,
     upsert_translation,
     utc_now,
@@ -38,7 +33,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    add_source_switch_args(parser)
     args = parser.parse_args()
 
     if _opencc is None:
@@ -52,9 +46,8 @@ def main() -> None:
     cc = _opencc.OpenCC("s2hk")
     conn = open_db(args.db)
     try:
-        cfg, lang_rules = sync_config_to_db(conn, args.config)
-        switches = resolve_source_switches(cfg, enable_osm=args.enable_osm, enable_dr5hn=args.enable_dr5hn)
-        resolve_all(conn, switches=switches)
+        _, lang_rules = sync_config_to_db(conn, args.config)
+        resolve_all(conn)
         now = utc_now()
 
         zh_auth = {
@@ -95,7 +88,7 @@ def main() -> None:
                     input_text=zh_name,
                 )
                 upgraded += 1
-        resolve_all(conn, switches=switches)
+        resolve_all(conn)
         print(f"Upgraded {upgraded} zh-hk entries via OpenCC s2hk.", flush=True)
     finally:
         conn.close()

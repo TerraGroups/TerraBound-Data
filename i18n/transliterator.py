@@ -3,7 +3,7 @@
 TerraBound Deterministic Linguistic Transliteration Engine (Scheme 3):
 Generates reproducible, traceable standard phonetic transliterations ONLY for
 (entity, lang) pairs that missed all authoritative sources (CLDR, Wikidata,
-Wikidata Sitelinks, GeoNames, OSM, WOF, Web Evidence).
+Wikidata Sitelinks, GeoNames, WOF, Web Evidence).
 
 Every generated entry is stored in `data/i18n_work/transliterations_i18n.json` with:
   - `source`: "transliteration"
@@ -37,7 +37,6 @@ DEFAULT_CONFIG = ROOT / "i18n/config.json"
 DEFAULT_CONCORDANCES = ROOT / "data/i18n_work/concordances_i18n.json"
 DEFAULT_ENRICHMENT = ROOT / "data/i18n_work/concordance_enrichment.json"
 DEFAULT_EVIDENCE = ROOT / "data/i18n_work/evidence_translations.json"
-DEFAULT_OSM = ROOT / "data/i18n_work/osm_i18n.json"
 DEFAULT_OUTPUT = ROOT / "data/i18n_work/transliterations_i18n.json"
 
 try:
@@ -799,24 +798,14 @@ def main() -> None:
     parser.add_argument("--concordances", type=Path, default=DEFAULT_CONCORDANCES)
     parser.add_argument("--enrichment", type=Path, default=DEFAULT_ENRICHMENT)
     parser.add_argument("--evidence", type=Path, default=DEFAULT_EVIDENCE)
-    parser.add_argument("--osm", type=Path, default=DEFAULT_OSM)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--langs", help="Comma-separated target languages (default: zh,zh-hk,ja,ko,ru,ar)")
-    osm_grp = parser.add_mutually_exclusive_group()
-    osm_grp.add_argument("--enable-osm", dest="enable_osm", action="store_const", const=True, help="Consider ODbL-1.0 `osm` translations as authoritative")
-    osm_grp.add_argument("--disable-osm", dest="enable_osm", action="store_const", const=False, help="Ignore ODbL-1.0 `osm` translations so gaps receive deterministic transliteration")
-    dr_grp = parser.add_mutually_exclusive_group()
-    dr_grp.add_argument("--enable-dr5hn", dest="enable_dr5hn", action="store_const", const=True, help="Consider ODbL-1.0 `dr5hn` translations as authoritative")
-    dr_grp.add_argument("--disable-dr5hn", dest="enable_dr5hn", action="store_const", const=False, help="Ignore ODbL-1.0 `dr5hn` translations so gaps receive deterministic transliteration")
     args = parser.parse_args()
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from i18n_builder import load_i18n_config, resolve_entity_name
 
-    languages, overrides, lang_rules = load_i18n_config(
-        args.config, enable_osm=args.enable_osm, enable_dr5hn=args.enable_dr5hn
-    )
-    first_switches = next(iter(lang_rules.values()), {}).get("source_switches", {"osm": False, "dr5hn": False})
+    languages, overrides, lang_rules = load_i18n_config(args.config)
     target_langs = (
         [l.strip() for l in args.langs.split(",") if l.strip()]
         if args.langs
@@ -828,7 +817,6 @@ def main() -> None:
         from db_manager import (
             open_db,
             resolve_all,
-            resolve_source_switches,
             sync_config_to_db,
             upsert_translation,
             utc_now,
@@ -837,9 +825,6 @@ def main() -> None:
         conn = open_db(args.db)
         try:
             db_cfg, db_lang_rules = sync_config_to_db(conn, args.config)
-            switches = resolve_source_switches(
-                db_cfg, enable_osm=args.enable_osm, enable_dr5hn=args.enable_dr5hn
-            )
             placeholders = ",".join("?" for _ in target_langs)
             # Clear stale rule-generated transliterations for target_langs so newly added
             # authoritative names win and updated prefix-stripping rules apply cleanly.
@@ -847,7 +832,7 @@ def main() -> None:
                 f"DELETE FROM translations WHERE source_code = 'transliteration' AND lang_code IN ({placeholders})",
                 target_langs,
             )
-            resolve_all(conn, switches=switches)
+            resolve_all(conn)
             now = utc_now()
             counts = {l: 0 for l in target_langs}
             en_map = {
@@ -888,7 +873,7 @@ def main() -> None:
                         if lang == "en":
                             en_map[sid] = val
                 conn.commit()
-                resolve_all(conn, switches=switches)
+                resolve_all(conn)
             print(f"Direct SQLite transliteration complete ({args.db}): {counts}", flush=True)
         finally:
             conn.close()
@@ -899,11 +884,6 @@ def main() -> None:
         for sid, langs in json.loads(args.evidence.read_text(encoding="utf-8")).items():
             if isinstance(langs, dict):
                 external_db.setdefault(sid, {}).update(langs)
-    osm_db = (
-        json.loads(args.osm.read_text(encoding="utf-8"))
-        if (first_switches.get("osm", False) and args.osm.is_file())
-        else {}
-    )
     enrichment_db = json.loads(args.enrichment.read_text(encoding="utf-8")) if args.enrichment.is_file() else {}
 
     trans_db: dict[str, dict[str, dict]] = {}
@@ -942,7 +922,7 @@ def main() -> None:
 
             # Resolve best English name (including Wikidata/GeoNames en) as transliteration input
             en_best, _, _ = resolve_entity_name(
-                names, conc, "en", en_fallback, local_name, external_db, identity=sid, osm_dict=osm_db
+                names, conc, "en", en_fallback, local_name, external_db, identity=sid
             )
 
             for lang in target_langs:
@@ -958,7 +938,6 @@ def main() -> None:
                     source_priority=rules.get("source_priority"),
                     require_non_ascii=bool(rules.get("require_non_ascii", False)),
                     script_re=rules.get("script_regex"),
-                    osm_dict=osm_db,
                 )
                 if src not in ("english_fallback", "local_fallback"):
                     continue
